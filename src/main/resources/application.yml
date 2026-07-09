@@ -1,0 +1,17 @@
+server:
+  port: 8060
+
+spring:
+  application:
+    name: dynamic-report
+
+  datasource:
+    url: jdbc:postgresql://localhost:5432/reporting
+    username: postgres
+    password: postgres
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    database: postgresql
+    database-platform: org.hibernate.dialect.PostgreSQLDialect
+    hibernate:
+      ddl-auto: update
