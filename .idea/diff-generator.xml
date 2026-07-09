@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="DiffGenerationConfig">
+    <option name="snapshotDb" value="false" />
+    <option name="snapshotModelValue" value="dynamic-report:dynamic-report" />
+    <option name="sourceModelValue" value="dynamic-report:dynamic-report" />
+    <option name="targetDbValue" value="510189ae-4369-481c-8373-6f71134620c2" />
+  </component>
+</project>

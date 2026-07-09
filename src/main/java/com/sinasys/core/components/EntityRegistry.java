@@ -14,13 +14,13 @@ public class EntityRegistry {
 
     public Class<?> resolve(String rootEntityName) {
         switch (rootEntityName.toLowerCase(Locale.ROOT)) {
-            case "invoice" -> {
+            case "invoices" -> {
                 return Invoice.class;
             }
-            case "customer" -> {
+            case "customers" -> {
                 return Customer.class;
             }
-            case "product" -> {
+            case "products" -> {
                 return Product.class;
             }
             default -> throw new NotSupportedException(rootEntityName);

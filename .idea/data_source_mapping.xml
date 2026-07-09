@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="DataSourcePerFileMappings">
+    <file url="file://$PROJECT_DIR$/src/main/resources/db/changelog/0001-create-metadata-table.sql" value="510189ae-4369-481c-8373-6f71134620c2" />
+    <file url="file://$PROJECT_DIR$/src/main/resources/db/changelog/0002-create-metadata-table.sql" value="510189ae-4369-481c-8373-6f71134620c2" />
+    <file url="file://$PROJECT_DIR$/src/main/resources/db/changelog/0003-add-report-name-metadata.sql" value="510189ae-4369-481c-8373-6f71134620c2" />
+    <file url="file://$PROJECT_DIR$/src/main/resources/db/changelog/0004-drop-joinable-metadata-column.sql" value="510189ae-4369-481c-8373-6f71134620c2" />
+  </component>
+</project>

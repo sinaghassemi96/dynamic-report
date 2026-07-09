@@ -4,7 +4,9 @@ server:
 spring:
   application:
     name: dynamic-report
-
+  liquibase:
+    change-log: classpath:liquibase/db.changelog-master.yaml
+    enabled: true
   datasource:
     url: jdbc:postgresql://localhost:5432/reporting
     username: postgres
