@@ -1,19 +1,21 @@
 package com.sinasys.core.exporter;
 
 import com.sinasys.core.components.CriteriaQueryBuilder;
-import com.sinasys.core.components.EntityPropertyReader;
 import com.sinasys.core.components.ReportContext;
 import com.sinasys.core.dao.dto.ReportFilter;
 import com.sinasys.core.dao.dto.ReportRequest;
 import com.sinasys.core.dao.models.MetadataColumn;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.Tuple;
 import jakarta.persistence.TypedQuery;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.Order;
+import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Selection;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVPrinter;
@@ -23,17 +25,22 @@ import org.springframework.transaction.annotation.Transactional;
 import java.io.IOException;
 import java.io.Writer;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.LongConsumer;
-import java.util.stream.Collectors;
 
 /**
  * Streams a report's rows straight to CSV in fixed-size batches, clearing
  * the persistence context between batches so exporting a huge result set
  * doesn't accumulate every fetched entity in memory.
+ *
+ * Unlike the interactive report (one row per root entity, to-many columns
+ * nested as a list), CSV selects every requested column as its own scalar
+ * SQL expression off the shared join graph. A to-many joined column (e.g.
+ * invoices.invoiceNumber on a Customer report) then naturally multiplies SQL
+ * rows — one CSV line per invoice, with the customer's columns repeated —
+ * instead of collapsing into a single cell.
  */
 @Component
 @RequiredArgsConstructor
@@ -44,21 +51,24 @@ public class CsvExporter {
 
     private final EntityManager entityManager;
     private final CriteriaQueryBuilder specificationBuilder;
-    private final EntityPropertyReader propertyReader;
 
     @Transactional(readOnly = true)
     public long count(ReportContext context, ReportRequest request) {
-        return count(context.entityClass(), request.getFilters(), context.columns());
+        return count(context.entityClass(), request, context.columns());
     }
 
     @Transactional(readOnly = true)
     public long export(ReportContext context, ReportRequest request, Writer writer, LongConsumer onProgress) throws IOException {
-        return export(context.entityClass(), context, request, writer, onProgress);
+        return export(context.entityClass(), request, context.columns(), writer, onProgress);
     }
 
-    private <T> long export(Class<T> entityClass, ReportContext context, ReportRequest request, Writer writer, LongConsumer onProgress) throws IOException {
-        Map<String, MetadataColumn> columns = context.columns();
-
+    private <T> long export(
+            Class<T> entityClass,
+            ReportRequest request,
+            Map<String, MetadataColumn> columns,
+            Writer writer,
+            LongConsumer onProgress
+    ) throws IOException {
         CSVFormat format = CSVFormat.DEFAULT.builder()
                 .setHeader(headerNames(request.getColumns(), columns))
                 .build();
@@ -69,16 +79,15 @@ public class CsvExporter {
             int batchesSinceClear = 0;
 
             while (true) {
-                List<T> batch = fetchBatch(entityClass, request, columns, page, BATCH_SIZE);
+                List<Tuple> batch = fetchBatch(entityClass, request, columns, page, BATCH_SIZE);
                 if (batch.isEmpty()) {
                     break;
                 }
 
-                for (T entity : batch) {
+                for (Tuple tuple : batch) {
                     List<Object> row = new ArrayList<>(request.getColumns().size());
                     for (String logicalName : request.getColumns()) {
-                        MetadataColumn col = columns.get(logicalName);
-                        row.add(formatValue(propertyReader.read(entity, col.getPath())));
+                        row.add(formatValue(tuple.get(logicalName)));
                     }
                     printer.printRecord(row);
                 }
@@ -103,7 +112,7 @@ public class CsvExporter {
         return processed;
     }
 
-    private <T> List<T> fetchBatch(
+    private <T> List<Tuple> fetchBatch(
             Class<T> entityClass,
             ReportRequest request,
             Map<String, MetadataColumn> columns,
@@ -111,7 +120,7 @@ public class CsvExporter {
             int size
     ) {
         CriteriaBuilder cb = entityManager.getCriteriaBuilder();
-        CriteriaQuery<T> cq = cb.createQuery(entityClass);
+        CriteriaQuery<Tuple> cq = cb.createTupleQuery();
         Root<T> root = cq.from(entityClass);
         Map<String, Join<?, ?>> joinCache = new HashMap<>();
 
@@ -120,39 +129,51 @@ public class CsvExporter {
             cq.where(predicate);
         }
 
+        List<Selection<?>> selections = new ArrayList<>();
+        for (String logicalName : request.getColumns()) {
+            MetadataColumn col = columns.get(logicalName);
+            Path<?> path = specificationBuilder.resolvePath(root, col, joinCache);
+            selections.add(path.alias(logicalName));
+        }
+        cq.multiselect(selections);
+
         // Same ordering the interactive report would apply, plus a stable
-        // tiebreaker on the primary key so offset pagination across batches
-        // never skips or repeats rows for ties in the requested sort.
+        // tiebreaker on every entity reached by a join (root included) so
+        // offset pagination across batches never skips or repeats a line,
+        // even once a to-many join has multiplied rows.
         List<Order> orders = new ArrayList<>(
                 specificationBuilder.buildSortOrders(root, cb, request.getSorts(), columns, joinCache));
         orders.add(cb.asc(root.get(idAttributeName(entityClass))));
+        for (Join<?, ?> join : joinCache.values()) {
+            orders.add(cb.asc(join.get(idAttributeName(join.getJavaType()))));
+        }
         cq.orderBy(orders);
 
-        // A to-many joined column in a filter or sort multiplies root rows in
-        // the SQL result; distinct collapses that back down to one row per
-        // root entity so batch pagination doesn't skip/repeat/duplicate rows.
-        if (!joinCache.isEmpty()) {
-            cq.distinct(true);
-        }
-
-        TypedQuery<T> query = entityManager.createQuery(cq);
+        TypedQuery<Tuple> query = entityManager.createQuery(cq);
         query.setFirstResult(page * size);
         query.setMaxResults(size);
         return query.getResultList();
     }
 
-    private <T> long count(Class<T> entityClass, List<ReportFilter> filters, Map<String, MetadataColumn> columns) {
+    private <T> long count(Class<T> entityClass, ReportRequest request, Map<String, MetadataColumn> columns) {
         CriteriaBuilder cb = entityManager.getCriteriaBuilder();
         CriteriaQuery<Long> cq = cb.createQuery(Long.class);
         Root<T> root = cq.from(entityClass);
-
         Map<String, Join<?, ?>> joinCache = new HashMap<>();
-        Predicate predicate = specificationBuilder.buildPredicate(root, cb, filters, columns, joinCache);
+
+        Predicate predicate = specificationBuilder.buildPredicate(root, cb, request.getFilters(), columns, joinCache);
         if (predicate != null) {
             cq.where(predicate);
         }
-        cq.select(joinCache.isEmpty() ? cb.count(root) : cb.countDistinct(root));
 
+        // Join the same columns the export itself selects (not just the
+        // filtered-on ones) so a to-many display column shapes the FROM
+        // clause here too — the count must match the flattened row count.
+        for (String logicalName : request.getColumns()) {
+            specificationBuilder.resolvePath(root, columns.get(logicalName), joinCache);
+        }
+
+        cq.select(cb.count(root));
         return entityManager.createQuery(cq).getSingleResult();
     }
 
@@ -171,15 +192,6 @@ public class CsvExporter {
     }
 
     private Object formatValue(Object value) {
-        if (value == null) {
-            return "";
-        }
-        if (value instanceof Collection<?> collection) {
-            return collection.stream()
-                    .map(this::formatValue)
-                    .map(String::valueOf)
-                    .collect(Collectors.joining("; "));
-        }
-        return value;
+        return value == null ? "" : value;
     }
 }
