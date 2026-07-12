@@ -1,0 +1,5 @@
+databaseChangeLog:
+  # The library ships its own schema (metadata + export-job tables). A consumer
+  # just includes it from their master changelog, then adds their own migrations.
+  - include:
+      file: db/changelog/dynamic-report/db.changelog-dynamic-report.yaml

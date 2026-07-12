@@ -1,0 +1,7 @@
+databaseChangeLog:
+  - include:
+      file: db/changelog/dynamic-report/0001-create-mt-metadata.sql
+  - include:
+      file: db/changelog/dynamic-report/0002-create-mt-metadata-column.sql
+  - include:
+      file: db/changelog/dynamic-report/0003-create-exp-export-job.sql
