@@ -1,0 +1,3 @@
+com.sinasys.core.autoconfigure.DynamicReportAutoConfiguration
+com.sinasys.core.autoconfigure.DynamicReportWebAutoConfiguration
+com.sinasys.core.autoconfigure.DynamicReportWebSocketAutoConfiguration

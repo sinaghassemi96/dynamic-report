@@ -1,0 +1,29 @@
+server:
+  port: 8060
+
+spring:
+  application:
+    name: dynamic-report-example
+  liquibase:
+    change-log: classpath:db/db.changelog-master.yaml
+    enabled: true
+  datasource:
+    url: jdbc:postgresql://localhost:5432/reporting
+    username: postgres
+    password: postgres
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    database: postgresql
+    database-platform: org.hibernate.dialect.PostgreSQLDialect
+    hibernate:
+      # The library's tables (mt_metadata, mt_metadata_column, exp_export_job)
+      # are created by its Liquibase changelog. For demo convenience, Hibernate
+      # auto-creates this app's own sample tables (sp_customers, etc.).
+      ddl-auto: update
+
+dynamic-report:
+  export:
+    directory: exports
+  websocket:
+    # This demo opts into the STOMP progress feed at /topic/exports/{jobId}.
+    enabled: true
